@@ -11,8 +11,11 @@ const srcFiles = [
     'src/project/camera.js',
     'src/project/participants.js',
     'src/project/adaptive_config.js',
+    'src/viewport/ik_preview.js',
+    'src/viewport/adaptive_gizmos.js',
     'src/assets/vanilla.js',
-    'src/animation/codec.js'
+    'src/animation/codec.js',
+    'src/ui/state_machine_editor.js'
 ];
 
 // Minimal Blockbench runtime mock sufficient to load & exercise Locale, Participants, AdaptiveConfig, and InteractionCodec.
@@ -159,10 +162,10 @@ const sandbox = {
 sandbox.globalThis = sandbox;
 
 const combined = srcFiles.map(f => fs.readFileSync(path.join(repoRoot, f), 'utf8')).join('\n')
-    + '\nthis.__exports = { Locale, Participants, AdaptiveConfig, InteractionCodec };\n';
+    + '\nthis.__exports = { Locale, Participants, AdaptiveConfig, InteractionCodec, IkPreview, AdaptiveGizmos, StateMachineEditor };\n';
 vm.runInNewContext(combined, sandbox, {filename: 'animcue_studio_test_bundle.js'});
 
-const {Locale, Participants, AdaptiveConfig, InteractionCodec} = sandbox.__exports;
+const {Locale, Participants, AdaptiveConfig, InteractionCodec, IkPreview, AdaptiveGizmos, StateMachineEditor} = sandbox.__exports;
 Locale.register();
 
 // 1. Test Locale key parity across en / zh / zh_tw
@@ -252,4 +255,54 @@ assert.throws(() => AdaptiveConfig.compileForExport(badClip, new Set(['attacker'
 assert.throws(() => AdaptiveConfig.parseWeightSpec('not_a_curve'),
     /Weight curve/, 'Invalid weight curve string must throw');
 console.log('PASS AdaptiveValidationCounterExamples');
+
+// 6. Test 0.5.0 Schema (match, sockets, props, state_machine, sync_points, detour)
+const v030Clip = new MockAnimation({name: 'animation.combat.suite', length: 2.0}).add();
+v030Clip[AdaptiveConfig.PROP_KEY] = AdaptiveConfig.normalizeConfig({
+    anchors: [{id: 'gun_foregrip', role: 'attacker', socket: 'foregrip'}],
+    sockets: [{id: 'door_handle_left', role: 'victim', bone: 'body', offset: [8, 4, 2], rotation: [0, 90, 0]}],
+    props: [{id: 'keycard', type: 'item', asset: 'minecraft:paper', attach_role: 'attacker', attach_socket: 'right_hand'}],
+    match: {sector: 'back', distance: [0.5, 2.8], target_height: [0.9, 2.2], require_environment: ['on_ground'], priority: 10, weight: 1.5},
+    state_machine: {
+        initial_state: 'grab',
+        states: {
+            grab: {scene: 'animation.combat.suite', playback_mode: 'once', transitions: [{trigger: 'on_end', target_state: 'struggle', crossfade_seconds: 0.15}]},
+            struggle: {
+                scene: 'animation.combat.suite', playback_mode: 'looping', max_loops: 3,
+                qte_windows: [{id: 'qte_escape', input_key: 'struggle', mode: 'mash_count', start: 0.1, end: 1.0, target_value: 4, success_state: 'escape', fail_state: 'finish'}]
+            },
+            escape: {scene: 'animation.combat.suite', playback_mode: 'once'},
+            finish: {scene: 'animation.combat.suite', playback_mode: 'once'}
+        }
+    },
+    roleWarp: {
+        attacker: [{
+            id: 'multi_step_approach', start: 0, end: 0.8, target: 'gun_foregrip',
+            mode: 'hybrid_approach', collision: 'detour', align_to_slope: true,
+            sync_points: [{time: 0.4, target: 'gun_foregrip', offset: [0, 0.2, 0], align_yaw: true}]
+        }]
+    }
+});
+const compiled030 = AdaptiveConfig.compileForExport(v030Clip, new Set(['attacker', 'victim']));
+assert.equal(compiled030.anchors.gun_foregrip.socket, 'foregrip');
+assert.equal(compiled030.sockets.door_handle_left.role, 'victim');
+assert.equal(compiled030.props.length, 1);
+assert.equal(compiled030.match.sector, 'back');
+assert.equal(compiled030.state_machine.initial_state, 'grab');
+assert.equal(compiled030.warpByRole.get('attacker')[0].collision, 'detour');
+assert.equal(compiled030.warpByRole.get('attacker')[0].sync_points.length, 1);
+console.log('PASS Studio050SchemaRoundTrip');
+
+// 7. Test JS IK Solver mathematical parity & SVG FSM renderer
+const twoBone = IkPreview.solveTwoBone([0, 1.375, 0], 0.375, 0.375, [0, 1.2, 0.55], [0, -0.35, -1]);
+assert.ok(Math.hypot(twoBone.endPos[0] - 0, twoBone.endPos[1] - 1.2, twoBone.endPos[2] - 0.55) < 0.02, 'TwoBone IK must reach target');
+assert.ok(twoBone.elbowBendRad > 0.1, 'TwoBone IK must produce non-zero elbow bend');
+const fabrik = IkPreview.solveFabrik([[0, 0, 0], [0, -0.5, 0], [0, -1.0, 0], [0, -1.5, 0]], [0.6, -0.7, 0.4], [0, 0, -1], 16);
+assert.ok(fabrik.residualError < 0.01, 'FABRIK must converge tightly');
+const aim = IkPreview.solveAim(['body', 'head'], [0.35, 0.65], [0, 1.5, 0], [0, 0.8, 1.2], 75, 60);
+assert.equal(aim.length, 2);
+assert.ok(aim[1].rotationDeltaDeg[0] > 0, 'Looking downward must produce positive pitch');
+const svg = StateMachineEditor.renderGraphSvg(compiled030.state_machine);
+assert.ok(svg.includes('<svg') && svg.includes('struggle [LOOP]') && svg.includes('<path'), 'FSM SVG graph must render nodes and edges');
+console.log('PASS JsIkSolverAndFsmGraphSvg');
 console.log('ALL_STUDIO_TESTS_PASSED');

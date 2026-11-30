@@ -8,10 +8,13 @@ const sources = [
     'src/project/camera.js',
     'src/project/participants.js',
     'src/project/adaptive_config.js',
+    'src/viewport/ik_preview.js',
+    'src/viewport/adaptive_gizmos.js',
     'src/assets/vanilla.js',
     'src/animation/codec.js',
     'src/ui/dialogs.js',
     'src/ui/adaptive_dialogs.js',
+    'src/ui/state_machine_editor.js',
     'src/ui/studio_panel.js',
     'src/ui/menus.js',
     'src/entry.js'

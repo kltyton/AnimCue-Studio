@@ -8,7 +8,12 @@ const AdaptiveConfig = (() => {
     ];
     const WARP_MODES = ['hybrid_approach', 'skew_additive', 'scale_root_motion'];
     const WARP_AXES = ['xyz', 'xz', 'y'];
-    const COLLISION_POLICIES = ['slide', 'ignore', 'abort_blocked'];
+    const COLLISION_POLICIES = ['slide', 'detour', 'ignore', 'abort_blocked'];
+    const MATCH_SECTORS = ['any', 'front', 'back', 'left', 'right'];
+    const ENV_TAGS = ['on_ground', 'in_air', 'in_water', 'wall_behind_target', 'wall_ahead', 'ledge_ahead', 'clear_ceiling', 'no_hazard'];
+    const FSM_PLAYBACK_MODES = ['once', 'looping'];
+    const FSM_QTE_MODES = ['single_press', 'hold_duration', 'mash_count'];
+    const FSM_TRIGGERS = ['on_marker', 'on_window', 'on_end', 'on_timeout', 'on_condition', 'on_qte_success', 'on_qte_fail'];
     const BLEND_CURVES = ['smoothstep', 'linear', 'cubic_in_out', 'ease_out_quad'];
     const BLEND_OUT_MODES = ['post_release', 'tail_fade'];
     const IK_TYPES = ['two_bone', 'aim', 'fabrik'];
@@ -21,6 +26,23 @@ const AdaptiveConfig = (() => {
         return new Property(Animation, 'object', PROP_KEY);
     }
 
+    function emptyMatch() {
+        return {
+            target_entities: [],
+            distance: [0, 4.0],
+            elevation_delta: [-1.5, 1.5],
+            target_height: [0.4, 3.5],
+            target_width: [0.2, 3.0],
+            scale_ratio: [0.3, 3.0],
+            sector: 'any',
+            require_environment: [],
+            forbid_environment: [],
+            min_ceiling_clearance: 0,
+            priority: 0,
+            weight: 1.0
+        };
+    }
+
     function emptyConfig() {
         return {
             blend: {
@@ -29,6 +51,10 @@ const AdaptiveConfig = (() => {
             },
             anchors: [],
             branches: [],
+            sockets: [],
+            props: [],
+            match: null,
+            state_machine: null,
             roleWarp: {},
             roleIk: {}
         };
@@ -64,6 +90,18 @@ const AdaptiveConfig = (() => {
         if (Array.isArray(raw.branches)) {
             base.branches = raw.branches.filter(Boolean).map(normalizeBranch).filter(Boolean);
         }
+        if (Array.isArray(raw.sockets)) {
+            base.sockets = raw.sockets.filter(Boolean).map(normalizeSocket).filter(Boolean);
+        }
+        if (Array.isArray(raw.props)) {
+            base.props = raw.props.filter(Boolean).map(normalizeProp).filter(Boolean);
+        }
+        if (raw.match && typeof raw.match === 'object') {
+            base.match = normalizeMatch(raw.match);
+        }
+        if (raw.state_machine && typeof raw.state_machine === 'object') {
+            base.state_machine = normalizeStateMachine(raw.state_machine);
+        }
         if (raw.roleWarp && typeof raw.roleWarp === 'object') {
             for (const [role, list] of Object.entries(raw.roleWarp)) {
                 if (!role || !Array.isArray(list)) continue;
@@ -86,6 +124,7 @@ const AdaptiveConfig = (() => {
         if (!id) return null;
         const role = String(raw.role ?? '').trim();
         const bone = String(raw.bone ?? '').trim();
+        const socket = String(raw.socket ?? '').trim();
         const semantic = raw.semantic ? enumVal(raw.semantic, SEMANTIC_POINTS, '') : '';
         const fallback = raw.fallback ? enumVal(raw.fallback, SEMANTIC_POINTS, semantic || 'chest') : (semantic || 'chest');
         const offset = vec3OrZero(raw.offset);
@@ -96,6 +135,7 @@ const AdaptiveConfig = (() => {
             id,
             role,
             bone,
+            socket,
             offset,
             semantic,
             fallback,
@@ -105,6 +145,101 @@ const AdaptiveConfig = (() => {
             position,
             yaw
         };
+    }
+
+    function normalizeSocket(raw) {
+        const id = String(raw?.id ?? '').trim();
+        const role = String(raw?.role ?? '').trim();
+        if (!id || !role) return null;
+        return {
+            id,
+            role,
+            bone: String(raw.bone ?? '').trim(),
+            offset: vec3OrZero(raw.offset),
+            rotation: vec3OrZero(raw.rotation)
+        };
+    }
+
+    function normalizeProp(raw) {
+        const id = String(raw?.id ?? '').trim();
+        const asset = String(raw?.asset ?? '').trim();
+        const attach_role = String(raw?.attach_role ?? '').trim();
+        if (!id || !asset || !attach_role) return null;
+        return {
+            id,
+            type: enumVal(raw.type, ['item', 'block'], 'item'),
+            asset,
+            attach_role,
+            attach_socket: String(raw.attach_socket ?? 'right_hand').trim() || 'right_hand',
+            offset: vec3OrZero(raw.offset),
+            rotation: vec3OrZero(raw.rotation),
+            scale: Array.isArray(raw.scale) && raw.scale.length === 3 ? raw.scale.map(n => positiveNumber(n, 1)) : [1, 1, 1]
+        };
+    }
+
+    function normalizeMatch(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const normRange = r => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) && Number.isFinite(Number(r[1]))
+            ? [Number(r[0]), Number(r[1])] : null;
+        const normTags = arr => Array.isArray(arr) ? arr.map(s => enumVal(s, ENV_TAGS, '')).filter(Boolean) : [];
+        return {
+            target_entities: Array.isArray(raw.target_entities) ? raw.target_entities.map(s => String(s).trim()).filter(Boolean) : [],
+            distance: normRange(raw.distance),
+            elevation_delta: normRange(raw.elevation_delta),
+            target_height: normRange(raw.target_height),
+            target_width: normRange(raw.target_width),
+            scale_ratio: normRange(raw.scale_ratio),
+            sector: enumVal(raw.sector, MATCH_SECTORS, 'any'),
+            require_environment: normTags(raw.require_environment),
+            forbid_environment: normTags(raw.forbid_environment),
+            min_ceiling_clearance: nonNegNumber(raw.min_ceiling_clearance, 0),
+            priority: Number.isFinite(Number(raw.priority)) ? Math.round(Number(raw.priority)) : 0,
+            weight: positiveNumber(raw.weight, 1.0)
+        };
+    }
+
+    function normalizeStateMachine(raw) {
+        if (!raw || typeof raw !== 'object' || !raw.states || typeof raw.states !== 'object') return null;
+        const states = {};
+        for (const [name, st] of Object.entries(raw.states)) {
+            if (!name || !st || typeof st !== 'object') continue;
+            const qtes = Array.isArray(st.qte_windows) ? st.qte_windows.filter(Boolean).map(q => ({
+                id: String(q.id || '').trim() || 'qte',
+                input_key: String(q.input_key || '').trim() || 'struggle',
+                mode: enumVal(q.mode, FSM_QTE_MODES, 'single_press'),
+                start: nonNegNumber(q.start, 0),
+                end: Math.max(nonNegNumber(q.start, 0) + 0.05, nonNegNumber(q.end, 0.5)),
+                target_value: positiveNumber(q.target_value, 1),
+                success_state: String(q.success_state || '').trim(),
+                fail_state: String(q.fail_state || '').trim(),
+                crossfade_seconds: nonNegNumber(q.crossfade_seconds, 0.15),
+                curve: enumVal(q.curve, BLEND_CURVES, 'smoothstep')
+            })) : [];
+            const transitions = Array.isArray(st.transitions) ? st.transitions.filter(Boolean).map(tr => ({
+                trigger: enumVal(tr.trigger, FSM_TRIGGERS, 'on_end'),
+                marker: String(tr.marker || '').trim(),
+                start: nonNegNumber(tr.start, 0),
+                end: nonNegNumber(tr.end, 0),
+                condition: String(tr.condition || '').trim(),
+                target_state: String(tr.target_state || '').trim(),
+                crossfade_seconds: nonNegNumber(tr.crossfade_seconds, 0.15),
+                curve: enumVal(tr.curve, BLEND_CURVES, 'smoothstep'),
+                push_stack: Boolean(tr.push_stack),
+                pop_stack: Boolean(tr.pop_stack)
+            })) : [];
+            states[name] = {
+                scene: String(st.scene || '').trim(),
+                playback_mode: enumVal(st.playback_mode, FSM_PLAYBACK_MODES, 'once'),
+                max_loops: Math.max(0, Math.round(Number(st.max_loops) || 0)),
+                max_duration: nonNegNumber(st.max_duration, 0),
+                qte_windows: qtes,
+                transitions
+            };
+        }
+        const names = Object.keys(states);
+        if (!names.length) return null;
+        const initial_state = states[raw.initial_state] ? raw.initial_state : names[0];
+        return {initial_state, states};
     }
 
     function normalizeWarp(raw) {
@@ -127,7 +262,15 @@ const AdaptiveConfig = (() => {
             min_scale: positiveNumber(raw.min_scale, 0.35),
             max_scale: positiveNumber(raw.max_scale, 2.5),
             collision: enumVal(raw.collision, COLLISION_POLICIES, 'slide'),
-            easing: enumVal(raw.easing, BLEND_CURVES, 'smoothstep')
+            easing: enumVal(raw.easing, BLEND_CURVES, 'smoothstep'),
+            align_to_slope: Boolean(raw.align_to_slope),
+            sync_points: Array.isArray(raw.sync_points) ? raw.sync_points.filter(Boolean).map(sp => ({
+                time: nonNegNumber(sp.time, start),
+                target: String(sp.target ?? '').trim(),
+                offset: vec3OrZero(sp.offset),
+                align_yaw: sp.align_yaw !== false,
+                align_to_slope: Boolean(sp.align_to_slope)
+            })).filter(sp => sp.target) : []
         };
     }
 
@@ -348,6 +491,7 @@ const AdaptiveConfig = (() => {
                 const obj = {};
                 if (a.role) obj.role = a.role;
                 if (a.bone) obj.bone = a.bone;
+                if (a.socket) obj.socket = a.socket;
                 if (a.offset.some(v => Math.abs(v) > 1e-6)) obj.offset = a.offset.map(round6);
                 if (a.semantic) obj.semantic = a.semantic;
                 if (a.fallback && (!a.semantic || a.fallback !== a.semantic)) obj.fallback = a.fallback;
@@ -391,6 +535,16 @@ const AdaptiveConfig = (() => {
                 if (Math.abs(w.max_scale - 2.5) > 1e-6) obj.max_scale = round6(w.max_scale);
                 if (w.collision !== 'slide') obj.collision = w.collision;
                 if (w.easing !== 'smoothstep') obj.easing = w.easing;
+                if (w.align_to_slope) obj.align_to_slope = true;
+                if (Array.isArray(w.sync_points) && w.sync_points.length) {
+                    obj.sync_points = w.sync_points.map(sp => ({
+                        time: round6(sp.time),
+                        target: sp.target,
+                        ...(sp.offset && sp.offset.some(v => Math.abs(v) > 1e-6) ? {offset: sp.offset.map(round6)} : {}),
+                        ...(sp.align_yaw === false ? {align_yaw: false} : {}),
+                        ...(sp.align_to_slope ? {align_to_slope: true} : {})
+                    }));
+                }
                 outList.push(obj);
                 warpCount += 1;
             }
@@ -474,10 +628,58 @@ const AdaptiveConfig = (() => {
             }
         }
 
+        // 6. Sockets, Props, Match, StateMachine (0.3.0)
+        let socketsOut = null;
+        if (cfg.sockets && cfg.sockets.length) {
+            socketsOut = {};
+            for (const s of cfg.sockets) {
+                const obj = {role: s.role};
+                if (s.bone) obj.bone = s.bone;
+                if (s.offset.some(v => Math.abs(v) > 1e-6)) obj.offset = s.offset.map(round6);
+                if (s.rotation.some(v => Math.abs(v) > 1e-6)) obj.rotation = s.rotation.map(round6);
+                socketsOut[s.id] = obj;
+            }
+        }
+        let propsOut = null;
+        if (cfg.props && cfg.props.length) {
+            propsOut = cfg.props.map(p => ({
+                id: p.id,
+                type: p.type,
+                asset: p.asset,
+                attach_role: p.attach_role,
+                attach_socket: p.attach_socket,
+                ...(p.offset.some(v => Math.abs(v) > 1e-6) ? {offset: p.offset.map(round6)} : {}),
+                ...(p.rotation.some(v => Math.abs(v) > 1e-6) ? {rotation: p.rotation.map(round6)} : {}),
+                ...(p.scale.some(v => Math.abs(v - 1) > 1e-6) ? {scale: p.scale.map(round6)} : {})
+            }));
+        }
+        let matchOut = null;
+        if (cfg.match) {
+            matchOut = {};
+            if (cfg.match.target_entities.length) matchOut.target_entities = cfg.match.target_entities.slice();
+            if (cfg.match.distance) matchOut.distance = cfg.match.distance.map(round6);
+            if (cfg.match.elevation_delta) matchOut.elevation_delta = cfg.match.elevation_delta.map(round6);
+            if (cfg.match.target_height) matchOut.target_height = cfg.match.target_height.map(round6);
+            if (cfg.match.target_width) matchOut.target_width = cfg.match.target_width.map(round6);
+            if (cfg.match.scale_ratio) matchOut.scale_ratio = cfg.match.scale_ratio.map(round6);
+            if (cfg.match.sector && cfg.match.sector !== 'any') matchOut.sector = cfg.match.sector;
+            if (cfg.match.require_environment.length) matchOut.require_environment = cfg.match.require_environment.slice();
+            if (cfg.match.forbid_environment.length) matchOut.forbid_environment = cfg.match.forbid_environment.slice();
+            if (cfg.match.min_ceiling_clearance > 1e-6) matchOut.min_ceiling_clearance = round6(cfg.match.min_ceiling_clearance);
+            if (cfg.match.priority !== 0) matchOut.priority = cfg.match.priority;
+            if (Math.abs(cfg.match.weight - 1.0) > 1e-6) matchOut.weight = round6(cfg.match.weight);
+            if (!Object.keys(matchOut).length) matchOut = null;
+        }
+        let stateMachineOut = cfg.state_machine ? JSON.parse(JSON.stringify(cfg.state_machine)) : null;
+
         return {
             blend: blendOut,
             anchors: anchorsOut,
             branches: branchesOut,
+            sockets: socketsOut,
+            props: propsOut,
+            match: matchOut,
+            state_machine: stateMachineOut,
             warpByRole,
             ikByRole,
             maxTime,
@@ -486,7 +688,11 @@ const AdaptiveConfig = (() => {
                 anchorCount: anchorsOut ? Object.keys(anchorsOut).length : 0,
                 warpCount,
                 ikCount,
-                branchCount: branchesOut ? branchesOut.length : 0
+                branchCount: branchesOut ? branchesOut.length : 0,
+                socketCount: socketsOut ? Object.keys(socketsOut).length : 0,
+                propCount: propsOut ? propsOut.length : 0,
+                hasMatch: Boolean(matchOut),
+                stateCount: stateMachineOut ? Object.keys(stateMachineOut.states || {}).length : 0
             }
         };
     }
@@ -514,6 +720,26 @@ const AdaptiveConfig = (() => {
                 const b = normalizeBranch(raw);
                 if (b) { cfg.branches.push(b); any = true; }
             }
+        }
+        if (ext.sockets && typeof ext.sockets === 'object' && !Array.isArray(ext.sockets)) {
+            for (const [id, raw] of Object.entries(ext.sockets)) {
+                const s = normalizeSocket({...raw, id});
+                if (s) { cfg.sockets.push(s); any = true; }
+            }
+        }
+        if (Array.isArray(ext.props)) {
+            for (const raw of ext.props) {
+                const p = normalizeProp(raw);
+                if (p) { cfg.props.push(p); any = true; }
+            }
+        }
+        if (ext.match && typeof ext.match === 'object') {
+            cfg.match = normalizeMatch(ext.match);
+            if (cfg.match) any = true;
+        }
+        if (ext.state_machine && typeof ext.state_machine === 'object') {
+            cfg.state_machine = normalizeStateMachine(ext.state_machine);
+            if (cfg.state_machine) any = true;
         }
         for (const p of ext.participants ?? []) {
             if (!p?.role) continue;
@@ -616,6 +842,10 @@ const AdaptiveConfig = (() => {
             warpCount,
             ikCount,
             branchCount: cfg.branches.length,
+            socketCount: (cfg.sockets || []).length,
+            propCount: (cfg.props || []).length,
+            hasMatch: Boolean(cfg.match),
+            stateCount: cfg.state_machine ? Object.keys(cfg.state_machine.states || {}).length : 0,
             roleWarpCounts: Object.fromEntries(Object.entries(cfg.roleWarp).map(([k, v]) => [k, v.length])),
             roleIkCounts: Object.fromEntries(Object.entries(cfg.roleIk).map(([k, v]) => [k, v.length]))
         };
@@ -671,9 +901,15 @@ const AdaptiveConfig = (() => {
         get,
         save,
         update,
+        normalizeConfig,
         renameRole,
         removeRole,
         normalizeAnchor,
+        normalizeSocket,
+        normalizeProp,
+        normalizeMatch,
+        normalizeStateMachine,
+        emptyMatch,
         normalizeWarp,
         normalizeIk,
         normalizeBranch,

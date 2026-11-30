@@ -190,6 +190,10 @@ const InteractionCodec = (() => {
                 if (adaptive.blend) ext.blend = adaptive.blend;
                 if (adaptive.anchors) ext.anchors = adaptive.anchors;
                 if (adaptive.branches) ext.branches = adaptive.branches;
+                if (adaptive.sockets) ext.sockets = adaptive.sockets;
+                if (adaptive.props) ext.props = adaptive.props;
+                if (adaptive.match) ext.match = adaptive.match;
+                if (adaptive.state_machine) ext.state_machine = adaptive.state_machine;
                 interactions[clip.name] = ext;
                 if (adaptive.stats.hasBlend) adaptiveTotals.hasBlend = true;
                 adaptiveTotals.anchorCount += adaptive.stats.anchorCount;

@@ -499,7 +499,26 @@ const StudioPanel = (() => {
                         StudioDialogs.guard(() => AdaptiveDialogs.manageIk(this.selectedRole))();
                     },
                     manageBranches: StudioDialogs.guard(() => AdaptiveDialogs.manageBranches()),
-                    presetGrab: StudioDialogs.guard(() => AdaptiveDialogs.universalGrabPreset())
+                    presetGrab: StudioDialogs.guard(() => AdaptiveDialogs.universalGrabPreset()),
+                    openStateMachine: StudioDialogs.guard(() => StateMachineEditor.openStateMachineDialog(Animation.selected)),
+                    openMatcher: StudioDialogs.guard(() => StateMachineEditor.openMatcherDialog(Animation.selected)),
+                    openSockets: StudioDialogs.guard(() => StateMachineEditor.openSocketsDialog(Animation.selected)),
+                    quickSync: StudioDialogs.guard(() => StateMachineEditor.quickSyncExport(Animation.selected)),
+                    toggleGizmos() {
+                        AdaptiveGizmos.setVisible(!AdaptiveGizmos.isVisible());
+                        refresh();
+                    },
+                    toggleLiveIk() {
+                        IkPreview.setEnabled(!IkPreview.isEnabled());
+                        refresh();
+                    },
+                    cycleDummyScale() {
+                        const order = ['player', 'baby_zombie', 'iron_golem', 'enderman'];
+                        const next = order[(order.indexOf(IkPreview.currentDummyPreset()) + 1) % order.length];
+                        const role = this.selectedRole || (this.participants[0] && this.participants[0].role);
+                        if (role) IkPreview.applyDummyScaleToRole(role, next);
+                        refresh();
+                    }
                 },
                 template: `
                     <div class="animcue-panel">
@@ -658,6 +677,39 @@ const StudioPanel = (() => {
                                         </div>
                                         <div class="animcue-sub">{{ adaptive.branchCount ? adaptive.branchCount : t('adaptive_branches_empty') }}</div>
                                     </div>
+                                </div>
+                                <div class="animcue-card" @click="openStateMachine">
+                                    <div class="animcue-avatar"><i class="material-icons">account_tree</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_fsm') }}</span>
+                                            <span v-if="adaptive.stateCount" class="animcue-chip accent">{{ adaptive.stateCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.stateCount ? t('adaptive_fsm_summary', {count: adaptive.stateCount}) : t('adaptive_fsm_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="openMatcher">
+                                    <div class="animcue-avatar"><i class="material-icons">rule</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name">{{ t('adaptive_matcher') }}</div>
+                                        <div class="animcue-sub">{{ adaptive.hasMatch ? t('adaptive_matcher_on') : t('adaptive_matcher_off') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="openSockets">
+                                    <div class="animcue-avatar"><i class="material-icons">hub</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_sockets') }}</span>
+                                            <span v-if="adaptive.socketCount" class="animcue-chip accent">{{ adaptive.socketCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.socketCount ? adaptive.socketCount : t('adaptive_sockets_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">
+                                    <div class="animcue-action-btn" @click="toggleGizmos"><i class="material-icons">3d_rotation</i><span>{{ t('btn_toggle_gizmos') }}</span></div>
+                                    <div class="animcue-action-btn" @click="toggleLiveIk"><i class="material-icons">accessibility_new</i><span>{{ t('btn_live_ik') }}</span></div>
+                                    <div class="animcue-action-btn" @click="cycleDummyScale"><i class="material-icons">height</i><span>{{ t('btn_dummy_scale') }}</span></div>
+                                    <div class="animcue-action-btn" @click="quickSync"><i class="material-icons">sync</i><span>{{ t('btn_quick_sync') }}</span></div>
                                 </div>
                                 <div v-if="participants.length >= 2" class="animcue-cam-add" :title="t('adaptive_preset_grab_tip')" @click="presetGrab">
                                     <i class="material-icons">auto_fix_high</i><span>{{ t('adaptive_preset_grab') }}</span>
