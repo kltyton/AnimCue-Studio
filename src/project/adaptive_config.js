@@ -388,6 +388,20 @@ const AdaptiveConfig = (() => {
         }
     }
 
+    function looksLikeMolang(str) {
+        if (typeof str !== 'string') return false;
+        const s = str.trim();
+        if (!s) return false;
+        const lower = s.toLowerCase();
+        if (lower.startsWith('molang:') || lower.startsWith('q.') || lower.startsWith('query.')
+            || lower.startsWith('v.') || lower.startsWith('variable.') || lower.startsWith('t.')
+            || lower.startsWith('temp.') || lower.startsWith('c.') || lower.startsWith('context.')
+            || lower.startsWith('math.')) {
+            return true;
+        }
+        return /[()?*\/+=<>!&|;]/.test(s);
+    }
+
     function parseWeightSpec(raw, fallback = 1.0) {
         if (raw === undefined || raw === null || raw === '') return fallback;
         if (typeof raw === 'number') {
@@ -404,16 +418,26 @@ const AdaptiveConfig = (() => {
             if (!trimmed.includes(':') && Number.isFinite(Number(trimmed))) {
                 return round6(Number(trimmed));
             }
+            if (looksLikeMolang(trimmed)) {
+                return trimmed;
+            }
             const out = {};
             for (const pair of trimmed.split(',')) {
                 const parts = pair.split(':').map(s => s.trim());
                 if (parts.length !== 2) throw new Error(Locale.t('err_weight_curve_format'));
                 const t = Number(parts[0]);
-                const v = Number(parts[1]);
-                if (!Number.isFinite(t) || t < 0 || !Number.isFinite(v)) {
+                const vRaw = parts[1];
+                const v = Number(vRaw);
+                if (!Number.isFinite(t) || t < 0) {
                     throw new Error(Locale.t('err_weight_curve_format'));
                 }
-                out[formatSec(t)] = round6(v);
+                if (Number.isFinite(v)) {
+                    out[formatSec(t)] = round6(v);
+                } else if (looksLikeMolang(vRaw)) {
+                    out[formatSec(t)] = vRaw;
+                } else {
+                    throw new Error(Locale.t('err_weight_curve_format'));
+                }
             }
             return Object.keys(out).length ? out : fallback;
         }
@@ -421,11 +445,18 @@ const AdaptiveConfig = (() => {
             const out = {};
             for (const [k, v] of Object.entries(raw)) {
                 const t = Number(k);
-                const val = typeof v === 'object' && v !== null ? Number(v.post ?? v.pre) : Number(v);
-                if (!Number.isFinite(t) || t < 0 || !Number.isFinite(val)) {
+                const inner = typeof v === 'object' && v !== null ? (v.post ?? v.pre) : v;
+                const val = Number(inner);
+                if (!Number.isFinite(t) || t < 0) {
                     throw new Error(Locale.t('err_weight_curve_format'));
                 }
-                out[formatSec(t)] = round6(val);
+                if (Number.isFinite(val)) {
+                    out[formatSec(t)] = round6(val);
+                } else if (typeof inner === 'string' && looksLikeMolang(inner)) {
+                    out[formatSec(t)] = inner.trim();
+                } else {
+                    throw new Error(Locale.t('err_weight_curve_format'));
+                }
             }
             return Object.keys(out).length ? out : fallback;
         }
@@ -434,6 +465,7 @@ const AdaptiveConfig = (() => {
 
     function formatWeightSpec(weight) {
         if (typeof weight === 'number') return String(weight);
+        if (typeof weight === 'string') return weight;
         if (weight && typeof weight === 'object') {
             return Object.entries(weight)
                 .sort((a, b) => Number(a[0]) - Number(b[0]))

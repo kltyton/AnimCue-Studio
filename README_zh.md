@@ -26,7 +26,7 @@
 - **PAL / MoreRotation 弯曲联动**：自动识别标准 PAL 与龙核玩家骨骼，将 `*_bend` 辅助骨骼转换为 AnimCue 运行端使用的三轴 `bend` 向量，并支持将现成的 PAL、Emotecraft（`.emote`）、龙核或基岩动画直接导入到指定角色身上。未安装 PAL 插件时，仍提供基础 `*_bend` 导出回退。
 - **场景镜头与事件标记**：一键添加不导出几何体的镜头组（导出为 `interactive_animation:interactions.<anim>.camera`），随时在任意时间点通过「预览镜头视角」对齐视口，也可一键向主动画 `timeline` 插入事件标记。
 - **完整双向导入导出**：支持导出当前或全部动画为单个合拍 `.animation.json`（保留 `sound_effects` 与 `particle_effects` 关键帧），也支持从面板、文件菜单或直接用原生动画导入加载已有合拍文件（含声音与粒子分组关键帧）继续修改。
-- **自适应与流转可视编辑（AnimCue 0.2–0.3+）**：在合拍面板内置 **进退场混合（`blend`）**、**动态目标锚点（`anchors`）**、**Motion Warping（`motion_warping`，支持多同步点与地形坡度对齐）**、**IK 逆向运动学（`ik`）**、**条件分支（`branches`）**、**动态匹配（`match`）**、**6DoF 插槽与虚拟道具（`sockets`/`props`）** 以及 **可视化状态机与 QTE 编辑器（`state_machine`）**；同时提供 **视口实时 3D IK 预览**、**自适应 3D 视口 Gizmo**（锚点、位移范围、地形边界、插槽）与**一键通用抓取模板**，保持 `.bbmodel` 与 `.animation.json` 完整无损往返。
+- **自适应、流转与完整 MoLang 创作（AnimCue 0.2–0.4+）**：在合拍面板内置 **进退场混合（`blend`）**、**动态目标锚点（`anchors`）**、**Motion Warping（`motion_warping`，多同步点与坡度对齐）**、**IK 逆向运动学（`ik`）**、**条件分支（`branches`）**、**动态匹配（`match`）**、**6DoF 插槽与虚拟道具（`sockets`/`props`）** 以及 **可视化状态机与 QTE 编辑器（`state_machine`）**；支持骨骼 `position`/`rotation`/`scale`/`bend`（含 PAL More Rotation 三轴弯曲）、`interactive_animation:root`、`camera`、`ik.weight`、`timeline` 脚本、`branches`/`state_machine` 条件以及 `sound_effects`/`particle_effects` 参数（`volume`/`pitch`/`count`/`speed`/`offset`/`condition`/`pre_effect_script`）的 **MoLang 表达式无损往返**；并配齐 **视口实时 3D IK 预览**、**自适应 3D 视口 Gizmo** 与**一键通用抓取模板**。
 
 ## 安装方式
 

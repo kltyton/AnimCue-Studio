@@ -91,6 +91,15 @@ class MockAnimation {
 MockAnimation.all = [];
 MockAnimation.selected = null;
 
+function negMockAxis(v) {
+    if (typeof v === 'number') return -v;
+    if (typeof v === 'string') {
+        const s = v.trim();
+        return s.startsWith('-(') && s.endsWith(')') ? s.slice(2, -1).trim() : `-(${s})`;
+    }
+    return 0;
+}
+
 function compileMockAnimation(clip) {
     const bones = {};
     for (const anim of Object.values(clip.animators)) {
@@ -102,8 +111,8 @@ function compileMockAnimation(clip) {
             for (const kf of anim[ch]) {
                 const pt = kf.data_points[kf.data_points.length - 1];
                 const vec = [
-                    ch === 'position' ? -pt.x : (ch === 'rotation' ? -pt.x : pt.x),
-                    ch === 'rotation' ? -pt.y : pt.y,
+                    ch === 'position' ? negMockAxis(pt.x) : (ch === 'rotation' ? negMockAxis(pt.x) : pt.x),
+                    ch === 'rotation' ? negMockAxis(pt.y) : pt.y,
                     pt.z
                 ];
                 curve[String(kf.time)] = kf.interpolation === 'catmullrom'
@@ -305,4 +314,127 @@ assert.ok(aim[1].rotationDeltaDeg[0] > 0, 'Looking downward must produce positiv
 const svg = StateMachineEditor.renderGraphSvg(compiled030.state_machine);
 assert.ok(svg.includes('<svg') && svg.includes('struggle [LOOP]') && svg.includes('<path'), 'FSM SVG graph must render nodes and edges');
 console.log('PASS JsIkSolverAndFsmGraphSvg');
+
+// 8. Test full MoLang round-trip across bones, root, camera, timeline, branches, FSM, IK weight, and effects
+const molangDoc = {
+    format_version: '1.8.0',
+    animations: {
+        'animation.molang.demo': {
+            animation_length: 1.5,
+            loop: false,
+            bones: {},
+            timeline: {
+                '0.0': 'v.charge = 1; v.power = math.clamp(q.health / 20, 0.25, 1.0);',
+                '0.5': 'v.charge = v.charge + 1;'
+            },
+            sound_effects: {
+                '0.2': {
+                    effect: 'minecraft:entity.player.attack.sweep',
+                    volume: '0.5 + v.power * 0.5',
+                    pitch: '0.9 + math.sin(q.anim_time * 180) * 0.2',
+                    condition: 'v.charge >= 1',
+                    pre_effect_script: 'v.played = 1;'
+                }
+            },
+            particle_effects: {
+                '0.4': {
+                    effect: 'minecraft:crit',
+                    locator: 'right_hand',
+                    count: 'math.floor(4 + v.charge * 3)',
+                    speed: '0.15 * v.power',
+                    offset: ['math.cos(q.anim_time * 360) * 0.2', '0.5', 0],
+                    condition: 'q.is_alive && v.charge > 0',
+                    pre_effect_script: 'v.burst = 1;'
+                }
+            }
+        }
+    },
+    'interactive_animation:interactions': {
+        'animation.molang.demo': {
+            participants: [
+                {
+                    role: 'attacker',
+                    type: 'entity',
+                    id: 'minecraft:player',
+                    bones: {
+                        'interactive_animation:root': {
+                            position: {'0': ['math.sin(q.anim_time * 180) * 4', 0, 'q.anim_time * 8']}
+                        },
+                        right_arm: {
+                            rotation: {'0': ['math.sin(q.anim_time * 360) * 30', 0, 'v.power * 15']}
+                        }
+                    },
+                    ik: [
+                        {
+                            id: 'molang_ik',
+                            type: 'two_bone',
+                            chain: ['right_arm'],
+                            target: 'victim_head',
+                            weight: 'math.ease_out_quad(math.clamp(q.anim_time, 0, 1))'
+                        }
+                    ]
+                },
+                {
+                    role: 'victim',
+                    type: 'entity',
+                    id: 'minecraft:zombie',
+                    bones: {
+                        head: {
+                            rotation: {'0': [0, 'q.head_y_rotation * 0.5', 0]}
+                        }
+                    }
+                }
+            ],
+            anchors: {
+                victim_head: {role: 'victim', bone: 'head', fallback: 'eye'}
+            },
+            branches: [
+                {
+                    id: 'molang_branch',
+                    trigger: 'window',
+                    start: 0.2,
+                    end: 1.0,
+                    condition: 'v.charge >= 2 && q.health > 5',
+                    target: 'animation.universal.grab'
+                }
+            ],
+            state_machine: {
+                initial_state: 'swing',
+                states: {
+                    swing: {
+                        scene: 'animation.molang.demo',
+                        playback_mode: 'once',
+                        transitions: [
+                            {trigger: 'on_condition', condition: 'v.charge >= 2', target_state: 'finish'}
+                        ]
+                    },
+                    finish: {scene: 'animation.molang.demo', playback_mode: 'once'}
+                }
+            }
+        }
+    }
+};
+const molangImport = InteractionCodec.importSceneDocument(molangDoc, {fileName: 'molang_demo.animation.json'});
+assert.equal(molangImport.clipsCreated, 1);
+const molangClip = MockAnimation.all.find(a => a.name === 'animation.molang.demo');
+assert.ok(molangClip, 'MoLang clip should be imported');
+const molangExported = InteractionCodec.buildDocument([molangClip], Participants.roots(), {includeStaticVisible: true});
+const outAnim = molangExported.document.animations['animation.molang.demo'];
+const outExt = molangExported.document['interactive_animation:interactions']['animation.molang.demo'];
+assert.equal(outAnim.timeline['0'], 'v.charge = 1; v.power = math.clamp(q.health / 20, 0.25, 1.0);');
+assert.equal(outAnim.sound_effects['0.2'].volume, '0.5 + v.power * 0.5');
+assert.equal(outAnim.sound_effects['0.2'].pitch, '0.9 + math.sin(q.anim_time * 180) * 0.2');
+assert.equal(outAnim.sound_effects['0.2'].condition, 'v.charge >= 1');
+assert.equal(outAnim.sound_effects['0.2'].pre_effect_script, 'v.played = 1;');
+assert.equal(outAnim.particle_effects['0.4'].count, 'math.floor(4 + v.charge * 3)');
+assert.equal(outAnim.particle_effects['0.4'].speed, '0.15 * v.power');
+assert.deepEqual(outAnim.particle_effects['0.4'].offset, ['math.cos(q.anim_time * 360) * 0.2', 0.5, 0]);
+assert.equal(outAnim.particle_effects['0.4'].condition, 'q.is_alive && v.charge > 0');
+const outAttacker = outExt.participants.find(p => p.role === 'attacker');
+assert.deepEqual(outAttacker.bones['interactive_animation:root'].position['0'], ['math.sin(q.anim_time * 180) * 4', 0, 'q.anim_time * 8']);
+assert.deepEqual(outAttacker.bones.right_arm.rotation['0'], ['math.sin(q.anim_time * 360) * 30', 0, 'v.power * 15']);
+assert.equal(outAttacker.ik[0].weight, 'math.ease_out_quad(math.clamp(q.anim_time, 0, 1))');
+assert.equal(outExt.branches[0].condition, 'v.charge >= 2 && q.health > 5');
+assert.equal(outExt.state_machine.states.swing.transitions[0].condition, 'v.charge >= 2');
+console.log('PASS MolangFullRoundTrip');
 console.log('ALL_STUDIO_TESTS_PASSED');

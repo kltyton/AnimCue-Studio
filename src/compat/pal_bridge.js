@@ -155,13 +155,35 @@ const PalBridge = (() => {
         return bridge ? bridge.getDefaultTexture() : null;
     }
 
+    function parseAxis(value, fallback = 0) {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            if (!trimmed) return fallback;
+            const n = Number(trimmed);
+            return Number.isFinite(n) ? n : trimmed;
+        }
+        return fallback;
+    }
+
+    function negateAxis(value) {
+        if (typeof value === 'number') return cleanZero(-value);
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            if (trimmed.startsWith('-(') && trimmed.endsWith(')')) return trimmed.slice(2, -1).trim();
+            return `-(${trimmed})`;
+        }
+        return 0;
+    }
+
     function mirrorVec3(vec, channel) {
-        const out = [Number(vec[0]) || 0, Number(vec[1]) || 0, Number(vec[2]) || 0];
+        const fb = channel === 'scale' ? 1 : 0;
+        const out = [parseAxis(vec[0], fb), parseAxis(vec[1], fb), parseAxis(vec[2], fb)];
         if (channel === 'rotation' || channel === 'bend') {
-            out[0] = cleanZero(-out[0]);
-            out[1] = cleanZero(-out[1]);
+            out[0] = negateAxis(out[0]);
+            out[1] = negateAxis(out[1]);
         } else if (channel === 'position') {
-            out[0] = cleanZero(-out[0]);
+            out[0] = negateAxis(out[0]);
         }
         return out;
     }
@@ -172,12 +194,13 @@ const PalBridge = (() => {
 
     function mapCurveVec3(curve, transform) {
         if (Array.isArray(curve)) return transform(curve);
-        if (typeof curve === 'number') return transform([curve, 0, 0]);
+        if (typeof curve === 'number' || typeof curve === 'string') return transform([curve, 0, 0]);
         if (!curve || typeof curve !== 'object') return curve;
-        if (Object.hasOwn(curve, 'pre') || Object.hasOwn(curve, 'post')) {
+        if (Object.hasOwn(curve, 'pre') || Object.hasOwn(curve, 'post') || Object.hasOwn(curve, 'vector')) {
             const out = {};
             if (curve.pre !== undefined) out.pre = mapCurveVec3(curve.pre, transform);
             if (curve.post !== undefined) out.post = mapCurveVec3(curve.post, transform);
+            else if (curve.vector !== undefined) out.post = mapCurveVec3(curve.vector, transform);
             if (curve.lerp_mode !== undefined) out.lerp_mode = curve.lerp_mode;
             return out;
         }
@@ -207,7 +230,10 @@ const PalBridge = (() => {
             const base = name.slice(0, -HELPER_SUFFIX.length);
             const bendCurve = mapCurveVec3(track.rotation, v => {
                 const mirrored = mirrorVec3(v, 'bend');
-                if (Math.abs(mirrored[1]) > 1e-6 || Math.abs(mirrored[2]) > 1e-6) needsMoreRotation = true;
+                if (typeof mirrored[1] === 'string' || Math.abs(mirrored[1]) > 1e-6
+                    || typeof mirrored[2] === 'string' || Math.abs(mirrored[2]) > 1e-6) {
+                    needsMoreRotation = true;
+                }
                 return mirrored;
             });
             out[base] = out[base] || {};
