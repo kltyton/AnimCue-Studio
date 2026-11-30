@@ -346,9 +346,13 @@ const Participants = (() => {
     }
 
     function edit(group, input) {
+        const previousRole = group?.[slotKey]?.role;
         const slot = describe(input, group);
         Undo.initEdit({groups: [group], outliner: true});
         group[slotKey] = slot;
+        if (previousRole && previousRole !== slot.role && typeof AdaptiveConfig !== 'undefined') {
+            AdaptiveConfig.renameRole(previousRole, slot.role);
+        }
         Undo.finishEdit('Edit AnimCue participant');
         StudioPanel.refresh();
     }
@@ -451,6 +455,7 @@ const Participants = (() => {
             groups.length = 0;
             elements.length = 0;
             Undo.finishEdit('Remove AnimCue participant');
+            if (typeof AdaptiveConfig !== 'undefined') AdaptiveConfig.removeRole(role);
             Canvas.updateAllBones?.();
         });
         Blockbench.showQuickMessage(Locale.t('msg_participant_removed', {role}), 2400);

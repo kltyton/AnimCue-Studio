@@ -48,11 +48,16 @@ const InteractionCodec = (() => {
         });
 
         let activeCameraCount = 0;
+        let adaptiveTotals = {hasBlend: false, anchorCount: 0, warpCount: 0, ikCount: 0, branchCount: 0};
         for (const clip of animations) {
             if (Object.hasOwn(primary, clip.name)) throw new Error(Locale.t('err_duplicate_anim_name', {name: clip.name}));
             const animation = codec.compileAnimation(clip);
             const rawCamera = cameraName && animation.bones?.[cameraName] ? animation.bones[cameraName] : null;
             if (cameraName && animation.bones) delete animation.bones[cameraName];
+
+            const adaptive = typeof AdaptiveConfig !== 'undefined'
+                ? AdaptiveConfig.compileForExport(clip, roles)
+                : {blend: null, anchors: null, branches: null, warpByRole: new Map(), ikByRole: new Map(), maxTime: 0, stats: {hasBlend: false, anchorCount: 0, warpCount: 0, ikCount: 0, branchCount: 0}};
 
             const byRoleRaw = new Map(rigs.map(entry => [entry.slot.role, {rootTrack: null, childBones: Object.create(null)}]));
             for (const [name, track] of Object.entries(animation.bones ?? {})) {
@@ -145,18 +150,25 @@ const InteractionCodec = (() => {
                 const roleParticles = roleFx?.particle_effects;
                 const hasRoleSounds = Boolean(roleSounds && Object.keys(roleSounds).length);
                 const hasRoleParticles = Boolean(roleParticles && Object.keys(roleParticles).length);
+                const roleWarp = adaptive.warpByRole.get(entry.slot.role);
+                const roleIk = adaptive.ikByRole.get(entry.slot.role);
+                const hasRoleWarp = Boolean(roleWarp && roleWarp.length);
+                const hasRoleIk = Boolean(roleIk && roleIk.length);
                 if (hasRoleSounds) maxTime = Math.max(maxTime, maxEffectTime(roleSounds));
                 if (hasRoleParticles) maxTime = Math.max(maxTime, maxEffectTime(roleParticles));
 
-                if (Object.keys(outBones).length || hasRoleSounds || hasRoleParticles) {
+                if (Object.keys(outBones).length || hasRoleSounds || hasRoleParticles || hasRoleWarp || hasRoleIk) {
                     const outParticipant = {...entry.slot};
                     if (Object.keys(outBones).length) outParticipant.bones = outBones;
                     if (hasRoleSounds) outParticipant.sound_effects = roleSounds;
                     if (hasRoleParticles) outParticipant.particle_effects = roleParticles;
+                    if (hasRoleWarp) outParticipant.motion_warping = roleWarp;
+                    if (hasRoleIk) outParticipant.ik = roleIk;
                     activeParticipants.push(outParticipant);
                 }
             }
 
+            maxTime = Math.max(maxTime, adaptive.maxTime);
             let cameraOut = null;
             if (rawCamera) {
                 cameraOut = numericCameraTrack(rawCamera);
@@ -175,7 +187,15 @@ const InteractionCodec = (() => {
                 formatMarkers(animation.timeline);
                 const ext = {participants: activeParticipants};
                 if (cameraOut) ext.camera = cameraOut;
+                if (adaptive.blend) ext.blend = adaptive.blend;
+                if (adaptive.anchors) ext.anchors = adaptive.anchors;
+                if (adaptive.branches) ext.branches = adaptive.branches;
                 interactions[clip.name] = ext;
+                if (adaptive.stats.hasBlend) adaptiveTotals.hasBlend = true;
+                adaptiveTotals.anchorCount += adaptive.stats.anchorCount;
+                adaptiveTotals.warpCount += adaptive.stats.warpCount;
+                adaptiveTotals.ikCount += adaptive.stats.ikCount;
+                adaptiveTotals.branchCount += adaptive.stats.branchCount;
             }
             primary[clip.name] = animation;
         }
@@ -190,7 +210,8 @@ const InteractionCodec = (() => {
                 participantCount: rigs.length,
                 hasCamera: activeCameraCount > 0,
                 palConvertedRoles: Array.from(palConvertedRoles),
-                moreRotationRoles: Array.from(moreRotationRoles)
+                moreRotationRoles: Array.from(moreRotationRoles),
+                ...adaptiveTotals
             }
         };
     }
@@ -765,6 +786,9 @@ const InteractionCodec = (() => {
                         if (ext.camera[ch] !== undefined) applyCurveToAnimator(camAnim, ch, ext.camera[ch], {fromBedrock: true});
                     }
                     cameraTracksLoaded += 1;
+                }
+                if (typeof AdaptiveConfig !== 'undefined') {
+                    AdaptiveConfig.importFromExtension(clip, ext);
                 }
             }
 

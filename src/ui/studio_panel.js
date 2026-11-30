@@ -274,10 +274,14 @@ const StudioPanel = (() => {
         const primaryRig = hasProject ? PalBridge.detectPrimaryRig() : null;
         const selectedRoot = hasProject ? Participants.rootOf(Group.first_selected ?? Outliner.selected[0]) : null;
         const camera = hasProject ? SceneCameraRig.find() : null;
+        const activeClip = hasProject && typeof Animation !== 'undefined' ? (Animation.selected || null) : null;
+        const adaptive = activeClip && typeof AdaptiveConfig !== 'undefined' ? AdaptiveConfig.summary(activeClip) : null;
 
         const participants = hasProject ? Participants.roots().map((root, index) => {
             const slot = root[Participants.slotKey];
             const rig = PalBridge.detectParticipantRig(root);
+            const warpCount = adaptive?.roleWarpCounts?.[slot.role] || 0;
+            const ikCount = adaptive?.roleIkCounts?.[slot.role] || 0;
             return {
                 uuid: root.uuid,
                 index: index + 1,
@@ -286,6 +290,8 @@ const StudioPanel = (() => {
                 id: slot.id,
                 visible: root.visibility !== false,
                 selected: root === selectedRoot,
+                warpCount,
+                ikCount,
                 rigBadge: rig ? (rig.preset === 'dragoncore' ? Locale.t('badge_dragoncore') : Locale.t('badge_pal')) : ''
             };
         }) : [];
@@ -301,7 +307,10 @@ const StudioPanel = (() => {
                 : '',
             participants,
             hasCamera: Boolean(camera),
-            cameraSelected: Boolean(camera && Group.first_selected === camera)
+            cameraSelected: Boolean(camera && Group.first_selected === camera),
+            activeClipName: activeClip ? activeClip.name : '',
+            selectedRole: selectedRoot?.[Participants.slotKey]?.role || (participants[0]?.role || ''),
+            adaptive
         };
     }
 
@@ -368,6 +377,17 @@ const StudioPanel = (() => {
                 name: Locale.t('tip_edit'),
                 icon: 'edit',
                 click: StudioDialogs.guard(() => StudioDialogs.editParticipant(root))
+            },
+            '_',
+            {
+                name: Locale.t('menu_manage_warp'),
+                icon: 'timeline',
+                click: StudioDialogs.guard(() => AdaptiveDialogs.manageWarp(root[Participants.slotKey].role))
+            },
+            {
+                name: Locale.t('menu_manage_ik'),
+                icon: 'precision_manufacturing',
+                click: StudioDialogs.guard(() => AdaptiveDialogs.manageIk(root[Participants.slotKey].role))
             },
             '_'
         ];
@@ -469,7 +489,17 @@ const StudioPanel = (() => {
                     insertEvent: StudioDialogs.guard(() => StudioDialogs.insertEventDialog()),
                     showTracks: StudioDialogs.guard(() => InteractionCodec.showActiveTracks()),
                     importScene: StudioDialogs.guard(() => StudioDialogs.importSceneFile()),
-                    exportScene: StudioDialogs.guard(() => StudioDialogs.exportDialog())
+                    exportScene: StudioDialogs.guard(() => StudioDialogs.exportDialog()),
+                    editBlend: StudioDialogs.guard(() => AdaptiveDialogs.editBlend()),
+                    manageAnchors: StudioDialogs.guard(() => AdaptiveDialogs.manageAnchors()),
+                    manageWarp() {
+                        StudioDialogs.guard(() => AdaptiveDialogs.manageWarp(this.selectedRole))();
+                    },
+                    manageIk() {
+                        StudioDialogs.guard(() => AdaptiveDialogs.manageIk(this.selectedRole))();
+                    },
+                    manageBranches: StudioDialogs.guard(() => AdaptiveDialogs.manageBranches()),
+                    presetGrab: StudioDialogs.guard(() => AdaptiveDialogs.universalGrabPreset())
                 },
                 template: `
                     <div class="animcue-panel">
@@ -533,6 +563,8 @@ const StudioPanel = (() => {
                                     <div class="animcue-name-line">
                                         <span class="animcue-name">{{ actor.role }}</span>
                                         <span v-if="actor.rigBadge" class="animcue-chip accent">{{ actor.rigBadge }}</span>
+                                        <span v-if="actor.warpCount" class="animcue-chip">W:{{ actor.warpCount }}</span>
+                                        <span v-if="actor.ikCount" class="animcue-chip">IK:{{ actor.ikCount }}</span>
                                     </div>
                                     <div class="animcue-sub">{{ actor.id }}</div>
                                 </div>
@@ -571,6 +603,66 @@ const StudioPanel = (() => {
                             <div v-else class="animcue-cam-add" @click="addCamera">
                                 <i class="material-icons">videocam</i><span>{{ t('panel_btn_add_camera') }}</span>
                             </div>
+
+                            <div class="animcue-group-label" style="margin-top:4px;">
+                                <span>{{ t('panel_adaptive_heading') }}</span>
+                                <span v-if="activeClipName" style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ activeClipName }}</span>
+                            </div>
+                            <div v-if="!adaptive" class="animcue-empty-box" style="padding:8px;">
+                                {{ t('panel_adaptive_no_clip') }}
+                            </div>
+                            <template v-else>
+                                <div class="animcue-card" @click="editBlend">
+                                    <div class="animcue-avatar"><i class="material-icons">gradient</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name">{{ t('adaptive_blend') }}</div>
+                                        <div class="animcue-sub">{{ adaptive.hasBlend ? t('adaptive_blend_summary', {in: adaptive.blendIn, out: adaptive.blendOut, mode: adaptive.blendOutMode}) : t('adaptive_blend_off') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="manageAnchors">
+                                    <div class="animcue-avatar"><i class="material-icons">my_location</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_anchors') }}</span>
+                                            <span v-if="adaptive.anchorCount" class="animcue-chip accent">{{ adaptive.anchorCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.anchorCount ? adaptive.anchorIds.join(', ') : t('adaptive_anchors_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="manageWarp">
+                                    <div class="animcue-avatar"><i class="material-icons">timeline</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_warp') }}</span>
+                                            <span v-if="adaptive.warpCount" class="animcue-chip accent">{{ adaptive.warpCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.warpCount ? (selectedRole || '—') : t('adaptive_warp_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="manageIk">
+                                    <div class="animcue-avatar"><i class="material-icons">precision_manufacturing</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_ik') }}</span>
+                                            <span v-if="adaptive.ikCount" class="animcue-chip accent">{{ adaptive.ikCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.ikCount ? (selectedRole || '—') : t('adaptive_ik_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div class="animcue-card" @click="manageBranches">
+                                    <div class="animcue-avatar"><i class="material-icons">call_split</i></div>
+                                    <div class="animcue-info">
+                                        <div class="animcue-name-line">
+                                            <span class="animcue-name">{{ t('adaptive_branches') }}</span>
+                                            <span v-if="adaptive.branchCount" class="animcue-chip accent">{{ adaptive.branchCount }}</span>
+                                        </div>
+                                        <div class="animcue-sub">{{ adaptive.branchCount ? adaptive.branchCount : t('adaptive_branches_empty') }}</div>
+                                    </div>
+                                </div>
+                                <div v-if="participants.length >= 2" class="animcue-cam-add" :title="t('adaptive_preset_grab_tip')" @click="presetGrab">
+                                    <i class="material-icons">auto_fix_high</i><span>{{ t('adaptive_preset_grab') }}</span>
+                                </div>
+                            </template>
                         </div>
 
                         <div class="animcue-footer" :title="palTooltip">
@@ -587,7 +679,7 @@ const StudioPanel = (() => {
             Blockbench.on(event, handler);
             eventCleanups.push(() => Blockbench.removeListener(event, handler));
         };
-        ['select_project', 'close_project', 'update_selection', 'finished_edit', 'select_mode', 'load_project'].forEach(hook);
+        ['select_project', 'close_project', 'update_selection', 'finished_edit', 'select_mode', 'load_project', 'select_animation'].forEach(hook);
         eventCleanups.push(PalBridge.onChange(() => refresh()));
 
         return {

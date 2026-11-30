@@ -26,6 +26,7 @@ Works on both **Blockbench Desktop and Web (`5.0.0+`)**, with automatic **Englis
 - **PAL & MoreRotation Bend Support**: Detects standard PAL and DragonCore player rigs, converts `*_bend` helper bones into 3-axis AnimCue `bend` vectors, and lets you import existing PAL, Emotecraft (`.emote`), DragonCore, or Bedrock clips directly onto a specific actor. Basic `*_bend` export also works standalone without the PAL plugin installed.
 - **Scene Camera & Event Markers**: Add a non-exported scene camera (`interactive_animation:interactions.<anim>.camera`), align the viewport to the camera at any frame (`Look Through Camera`), and insert `timeline` event markers in one click.
 - **Full Round-Trip Import & Export**: Export selected or all animations to one AnimCue `.animation.json` (preserving `sound_effects` and `particle_effects`), and load existing AnimCue `.animation.json` files (including grouped sound and particle keyframes) back into the scene (via the panel, `File → Import`, or native Bedrock animation import).
+- **Adaptive & Flow Authoring (AnimCue 0.2+)**: Built-in sidebar editors for **Scene Blend (`blend`)**, **Dynamic Target Anchors (`anchors`)**, **Motion Warping (`motion_warping`)**, **IK Constraints (`ik`)**, and **Scene Branches (`branches`)**, plus a one-click **Universal Grab Preset** (generating Anchors + Warping + Dual-Hand & Aim IK + Blend) with lossless `.bbmodel` and `.animation.json` round-trip.
 
 ## Installation
 

@@ -24,6 +24,12 @@ const StudioMenus = (() => {
         const actImportActorAnim = addAction('animcue_import_actor_anim', 'menu_import_actor_anim', 'file_upload', ready, () => StudioDialogs.importActorAnimationFile());
         const actInsertEvent = addAction('animcue_insert_event', 'menu_add_event', 'flag', ready, () => StudioDialogs.insertEventDialog());
         const actShowTracks = addAction('animcue_show_tracks', 'menu_show_tracks', 'view_timeline', () => ready() && Boolean(Animation.selected), () => InteractionCodec.showActiveTracks());
+        const actEditBlend = addAction('animcue_edit_blend', 'menu_edit_blend', 'gradient', ready, () => AdaptiveDialogs.editBlend());
+        const actManageAnchors = addAction('animcue_manage_anchors', 'menu_manage_anchors', 'my_location', ready, () => AdaptiveDialogs.manageAnchors());
+        const actManageWarp = addAction('animcue_manage_warp', 'menu_manage_warp', 'timeline', ready, () => AdaptiveDialogs.manageWarp());
+        const actManageIk = addAction('animcue_manage_ik', 'menu_manage_ik', 'precision_manufacturing', ready, () => AdaptiveDialogs.manageIk());
+        const actManageBranches = addAction('animcue_manage_branches', 'menu_manage_branches', 'call_split', ready, () => AdaptiveDialogs.manageBranches());
+        const actPresetGrab = addAction('animcue_preset_grab', 'menu_preset_grab', 'auto_fix_high', () => ready() && Participants.roots().length >= 2, () => AdaptiveDialogs.universalGrabPreset());
         const actImportScene = addAction('animcue_import_scene', 'menu_import_scene', 'file_upload', ready, () => StudioDialogs.importSceneFile());
         const actExportDialog = addAction('animcue_export_dialog', 'menu_export_scene', 'movie', ready, () => StudioDialogs.exportDialog());
         const actExportSelected = addAction('animcue_export_selected', 'menu_export_selected', 'movie', ready, () => StudioDialogs.exportDialog('selected'));
@@ -57,6 +63,12 @@ const StudioMenus = (() => {
                 '_',
                 actInsertEvent,
                 actShowTracks,
+                {
+                    id: 'animcue_adaptive_submenu',
+                    name: Locale.t('menu_adaptive_root'),
+                    icon: 'auto_fix_high',
+                    children: [actEditBlend, actManageAnchors, actManageWarp, actManageIk, actManageBranches, '_', actPresetGrab]
+                },
                 '_',
                 actImportScene,
                 actExportSelected,

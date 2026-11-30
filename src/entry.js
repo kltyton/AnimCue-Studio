@@ -6,7 +6,7 @@ Plugin.register('animcue_studio', {
     description: 'Animate multiple models and a scene camera on one Blockbench timeline, with PAL / MoreRotation bend support.',
     icon: 'icon.png',
     tags: ['Minecraft: Java Edition', 'Animation', 'Tools'],
-    version: '0.3.0',
+    version: '0.4.0',
     min_version: '5.0.0',
     variant: 'both',
     await_loading: true,
@@ -17,6 +17,7 @@ Plugin.register('animcue_studio', {
     onload() {
         Locale.register();
         cleanup.push(...Participants.register());
+        cleanup.push(AdaptiveConfig.register());
         cleanup.push(SceneCameraRig.register());
         cleanup.push(PalBridge.register());
         cleanup.push(SceneProject.register());

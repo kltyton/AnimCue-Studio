@@ -7,9 +7,11 @@ const sources = [
     'src/project/scene_format.js',
     'src/project/camera.js',
     'src/project/participants.js',
+    'src/project/adaptive_config.js',
     'src/assets/vanilla.js',
     'src/animation/codec.js',
     'src/ui/dialogs.js',
+    'src/ui/adaptive_dialogs.js',
     'src/ui/studio_panel.js',
     'src/ui/menus.js',
     'src/entry.js'
